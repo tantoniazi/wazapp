@@ -2,15 +2,41 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "WazApp",
   "version": "0.1.0",
-  "identifier": "im.wazapp.WazApp",
+  "identifier": "im.wazapp.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
   "app": {
-    "windows": [],
     "security": {
-      "csp": null
-    }
+      "csp": "default-src 'self' https://web.whatsapp.com https://*.whatsapp.net https://*.whatsapp.com wss://web.whatsapp.com wss://*.whatsapp.net wss://*.whatsapp.com data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https://web.whatsapp.com https://*.whatsapp.net https://*.whatsapp.com wss://web.whatsapp.com wss://*.whatsapp.net wss://*.whatsapp.com; img-src 'self' https://web.whatsapp.com https://*.whatsapp.net https://*.whatsapp.com data: blob:; media-src 'self' https://web.whatsapp.com https://*.whatsapp.net https://*.whatsapp.com data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
+    },
+    "trayIcon": {
+      "iconPath": "icons/icon.png"
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,
-    "targets": ["appimage", "deb", "msi", "dmg"]
-  }
+    "targets": ["deb", "appimage", "rpm"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "linux": {
+      "deb": {
+        "depends": ["libgtk-3-0", "libwebkit2gtk-4.1-0", "libayatana-appindicator3-1", "librsvg2-common"],
+        "section": "network"
+      },
+      "appimage": {
+        "bundleMediaFramework": true
+      }
+    }
+  },
+  "plugins": {}
 }
