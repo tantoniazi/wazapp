@@ -1,0 +1,99 @@
+# Maintainer: WazApp Team <tarek@wazapp.im>
+pkgname=wazapp-core
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Shared Rust core for WazApp: WhatsApp Web linked device protocol (Noise XX, QR pairing, E2E messaging)"
+arch=('x86_64' 'aarch64' 'armv7h')
+url="https://github.com/tantoniazi/wazapp"
+license=('GPL2')
+depends=('glibc' 'gcc-libs' 'sqlite' 'openssl')
+makedepends=('rust' 'cargo' 'git' 'pkg-config' 'clang')
+optdepends=(
+    'qt5-declarative: QML plugin for Harmattan'
+    'qt5-base: QML plugin for Harmattan'
+)
+provides=('wazapp-core')
+conflicts=('wazapp-core-git')
+source=("git+https://github.com/tantoniazi/wazapp.git#branch=feat/modern-rebuild")
+sha256sums=('SKIP')
+
+# Build options
+options=(!lto)
+
+prepare() {
+    cd "$srcdir/wazapp"
+    
+    # Ensure we're on the right branch
+    git checkout feat/modern-rebuild 2>/dev/null || true
+    
+    # Update submodules if any
+    git submodule update --init --recursive 2>/dev/null || true
+}
+
+build() {
+    cd "$srcdir/wazapp/wazapp-core"
+    
+    # Set cargo environment for reproducible builds
+    export CARGO_NET_GIT_FETCH_WITH_CLI=true
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    
+    # Build with optimizations
+    cargo build --release --locked
+    
+    # Build QML plugin if Qt5 is available
+    if pkg-config --exists Qt5Core Qt5Declarative; then
+        cd "$srcdir/wazapp/src/wazapp-core-plugin"
+        qmake wazappcoreplugin.pro
+        make -j$(nproc)
+    fi
+}
+
+check() {
+    cd "$srcdir/wazapp/wazapp-core"
+    cargo test --release --locked
+}
+
+package() {
+    cd "$srcdir/wazapp"
+    
+    # Install Rust library
+    install -Dm755 "wazapp-core/target/release/libwazapp_core.so" \
+        "$pkgdir/usr/lib/libwazapp_core.so"
+    install -Dm644 "wazapp-core/target/release/libwazapp_core.a" \
+        "$pkgdir/usr/lib/libwazapp_core.a"
+    install -Dm644 "wazapp-core/include/wazapp_core.h" \
+        "$pkgdir/usr/include/wazapp_core.h"
+    
+    # Install pkg-config file
+    install -Dm644 /dev/stdin "$pkgdir/usr/lib/pkgconfig/wazapp-core.pc" <<EOF
+prefix=/usr
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: wazapp-core
+Description: WazApp Core - WhatsApp Web linked device protocol
+Version: $pkgver
+Libs: -L\${libdir} -lwazapp_core
+Cflags: -I\${includedir}
+EOF
+
+    # Install QML plugin if built
+    if [ -f "src/wazapp-core-plugin/libwazappcoreplugin.so" ]; then
+        install -Dm755 "src/wazapp-core-plugin/libwazappcoreplugin.so" \
+            "$pkgdir/usr/lib/qt5/plugins/wazapp/libwazappcoreplugin.so"
+        install -Dm644 "src/wazapp-core-plugin/qmldir" \
+            "$pkgdir/usr/lib/qt5/plugins/wazapp/qmldir"
+    fi
+
+    # Install license
+    install -Dm644 "COPYING" "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+
+    # Install documentation
+    install -Dm644 "README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 "ROADMAP.md" "$pkgdir/usr/share/doc/$pkgname/ROADMAP.md"
+    if [ -d "docs" ]; then
+        cp -r docs/* "$pkgdir/usr/share/doc/$pkgname/"
+    fi
+}
