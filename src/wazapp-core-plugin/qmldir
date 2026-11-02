@@ -1,0 +1,5 @@
+module WazAppCore
+plugin wazappcoreplugin
+classname WazAppCorePlugin
+typeinfo wazappcoreplugin.qmltypes
+prefer :/qt-project.org/qml/wazappcore/

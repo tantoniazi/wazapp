@@ -1,0 +1,9 @@
+{
+    "Keys": ["WazAppCorePlugin"],
+    "ClassName": "WazAppCorePlugin",
+    "MetaData": {
+        "version": 1,
+        "author": "WazApp Team",
+        "description": "QML plugin for wazapp-core FFI bindings"
+    }
+}

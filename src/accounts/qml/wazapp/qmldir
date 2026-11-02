@@ -1,0 +1,18 @@
+module WazApp
+plugin wazappcoreplugin
+classname WazAppCorePlugin
+typeinfo wazappcoreplugin.qmltypes
+prefer :/qt-project.org/qml/wazapp/
+
+# Pages
+Main 1.0 Main.qml
+PairingPage 1.0 pages/PairingPage.qml
+ChatListPage 1.0 pages/ChatListPage.qml
+ChatPage 1.0 pages/ChatPage.qml
+SettingsPage 1.0 pages/SettingsPage.qml
+
+# Components
+MessageBubble 1.0 components/MessageBubble.qml
+ChatListItem 1.0 components/ChatListItem.qml
+Avatar 1.0 components/Avatar.qml
+GestureArea 1.0 components/GestureArea.qml
