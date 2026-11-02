@@ -1,6 +1,6 @@
 [package]
 name = "wazapp-core"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Shared Rust core for WazApp: WhatsApp Web linked device protocol (Noise XX, QR pairing, E2E messaging)"
 license = "GPL-2.0-or-later"
