@@ -86,6 +86,30 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
+[profile.fremantle]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = false
+
 [profile.release-lto]
 inherits = "release"
 lto = "fat"
+
+[target.arm-unknown-linux-musleabi]
+linker = "arm-linux-musleabi-gcc"
+rustflags = [
+  "-C", "link-arg=-s",
+  "-C", "link-arg=-Wl,--gc-sections",
+  "-C", "target-feature=-neon",
+]
+
+[target.armv7-unknown-linux-musleabihf]
+linker = "arm-linux-musleabihf-gcc"
+rustflags = [
+  "-C", "link-arg=-s",
+  "-C", "link-arg=-Wl,--gc-sections",
+]

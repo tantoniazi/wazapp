@@ -79,11 +79,11 @@ pub unsafe extern "C" fn wz_init() -> i32 {
 }
 
 /// Start a WhatsApp session (QR pairing or resume existing).
-/// `callback` receives events: 1=QR code (data: base64 PNG), 2=connected, 3=message received, 4=error.
+/// `callback` receives events: (event_type, session_id, payload) where event_type: 1=QR code (data: base64 PNG), 2=connected, 3=message received, 4=error.
 /// Returns session ID (>=0) or negative error code.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wz_start(
-    callback: extern "C" fn(u32, *const libc::c_char),
+    callback: extern "C" fn(u32, i32, *const libc::c_char),
     device_name: *const libc::c_char,
 ) -> i32 {
     let device_name = if device_name.is_null() {
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn wz_has_session(session_id: i32) -> i32 {
 /// Returns session ID (>=0) or negative error code.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wz_resume_session(
-    callback: extern "C" fn(u32, *const libc::c_char),
+    callback: extern "C" fn(u32, i32, *const libc::c_char),
     device_name: *const libc::c_char,
     session_id: i32,
 ) -> i32 { unsafe {

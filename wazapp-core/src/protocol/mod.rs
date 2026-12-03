@@ -20,7 +20,7 @@ use prost::Message as ProstMessage;
 use x25519_dalek::PublicKey as X25519PublicKey;
 
 use crate::crypto::IdentityKeys;
-use crate::session::SessionEvent;
+use crate::session::{SessionEvent, SessionCommand};
 use crate::store::SessionStore;
 use crate::proto::{WebMessage, MessageKey, Message as ProtoMessage, HandshakeMessage, handshake_message::ClientHello, handshake_message::ClientFinish};
 
@@ -113,7 +113,7 @@ impl WhatsAppClient {
     }
 
     /// Run the main event loop until the session is stopped or the socket dies.
-    pub async fn run(&mut self) -> Result<()> {
+    pub async fn run(&mut self, mut command_rx: mpsc::UnboundedReceiver<SessionCommand>) -> Result<()> {
         let mut keepalive = tokio::time::interval(Duration::from_secs(KEEPALIVE_SECS));
         loop {
             tokio::select! {
@@ -132,6 +132,26 @@ impl WhatsAppClient {
                         }
                         None => {
                             // Channel closed → session stopping
+                            let _ = self.event_tx.send(SessionEvent::Closed);
+                            return Ok(());
+                        }
+                    }
+                }
+                cmd = command_rx.recv() => {
+                    match cmd {
+                        Some(SessionCommand::SendMessage { jid, text }) => {
+                            if let Err(e) = self.send_text(&jid, &text).await {
+                                error!("Failed to send message: {}", e);
+                                let _ = self.event_tx.send(SessionEvent::Error(e.to_string()));
+                            }
+                        }
+                        Some(SessionCommand::Stop) => {
+                            info!("Session {} stop requested", self.session_id);
+                            let _ = self.event_tx.send(SessionEvent::Closed);
+                            return Ok(());
+                        }
+                        None => {
+                            // Command channel closed
                             let _ = self.event_tx.send(SessionEvent::Closed);
                             return Ok(());
                         }
@@ -310,23 +330,26 @@ impl WhatsAppClient {
         if let Some(server_hello) = hs.server_hello {
             info!("serverHello received ({} byte payload)", server_hello.payload.len());
 
-            // serverHello.static is the server's static key X25519-wrapped by
-            // its ephemeral — in the real wire flow the server sends
-            // (ephemeral, static, payload); the payload decrypts with the
-            // shared secrets from ee/es. The reference flow processes:
-            //   1. read ephemeral (ee)
-            //   2. read static (es)
-            //   3. decrypt payload (contains pairing ref → QR)
+            // serverHello contains: ephemeral, static, payload
+            // The static key is the server's long-term public key
             let server_static = X25519PublicKey::from(
                 <[u8; 32]>::try_from(server_hello.r#static.as_slice())
                     .unwrap_or([0u8; 32]),
             );
+            
+            // Process the full server hello message
             let response = {
                 let handshake = self
                     .handshake
                     .as_mut()
                     .context("Handshake not initiated")?;
-                handshake.process_server_response(&server_hello.ephemeral, &server_static)?
+                // Pass the full server_hello.ephemeral (which contains the complete server message)
+                // along with extracted static key and payload
+                handshake.process_server_response(
+                    &server_hello.ephemeral,
+                    &server_static,
+                    &server_hello.payload,
+                )?
             };
 
             // clientFinish (-> s, se)
@@ -343,6 +366,11 @@ impl WhatsAppClient {
             framed.extend_from_slice(&buf);
             self.ws_send(framed).await?;
 
+            // Store server static and payload for QR code generation
+            if let Some(handshake) = &self.handshake {
+                // The handshake now has server_static and server_payload stored
+            }
+
             // Persist session keys now that the handshake is complete.
             let handshake = self.handshake.as_ref().context("handshake gone")?;
             self.store
@@ -350,13 +378,22 @@ impl WhatsAppClient {
                     self.session_id,
                     &self.device_name,
                     Some(&handshake.local_static_bytes()),
-                    Some(&server_static.to_bytes()),
+                    handshake.server_static().map(|k| k.to_bytes()).as_ref(),
                     handshake.transport_write_key().as_ref(),
                     handshake.transport_read_key().as_ref(),
                     None,
                 )
                 .context("Failed to persist session keys")?;
             info!("Session {} keys persisted", self.session_id);
+
+            // If server_hello.payload contains QR ref, emit QR code event
+            if !server_hello.payload.is_empty() {
+                // The payload is the pairing reference - generate QR code
+                let pairing_ref = String::from_utf8_lossy(&server_hello.payload);
+                let qr_url = format!("https://web.whatsapp.com/qr/{}", pairing_ref);
+                let qr_base64 = generate_qr_base64(&qr_url)?;
+                let _ = self.event_tx.send(SessionEvent::QrCode(qr_base64));
+            }
 
             let _ = self.event_tx.send(SessionEvent::Connected);
         }

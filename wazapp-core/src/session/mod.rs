@@ -27,9 +27,17 @@ pub enum SessionEvent {
     Closed,
 }
 
+/// Command sent to the session task.
+#[derive(Debug)]
+pub enum SessionCommand {
+    SendMessage { jid: String, text: String },
+    Stop,
+}
+
 /// Internal session state
 pub struct SessionInner {
     event_tx: mpsc::UnboundedSender<SessionEvent>,
+    command_tx: mpsc::UnboundedSender<SessionCommand>,
     _handle: tokio::task::JoinHandle<()>,
 }
 
@@ -58,7 +66,7 @@ impl SessionManager {
     pub fn start_session(
         &self,
         device_name: String,
-        callback: extern "C" fn(u32, *const libc::c_char),
+        callback: extern "C" fn(u32, i32, *const libc::c_char),
     ) -> Result<u32> {
         let mut next_id = self.next_id.lock().unwrap();
         let session_id = *next_id;
@@ -66,6 +74,7 @@ impl SessionManager {
         drop(next_id);
 
         let (event_tx, mut event_rx) = mpsc::unbounded_channel::<SessionEvent>();
+        let (command_tx, command_rx) = mpsc::unbounded_channel::<SessionCommand>();
         let store = self.store.clone();
         let identity_keys = self.identity_keys.clone();
         let callback_ptr = callback as usize;
@@ -75,7 +84,7 @@ impl SessionManager {
 
         // Spawn the session task
         let handle = tokio::spawn(async move {
-            if let Err(e) = run_session(session_id, device_name, store, identity_keys, event_tx_for_session).await {
+            if let Err(e) = run_session(session_id, device_name, store, identity_keys, event_tx_for_session, command_rx).await {
                 error!("Session {} error: {}", session_id, e);
             }
         });
@@ -83,10 +92,12 @@ impl SessionManager {
         // Store session
         self.sessions.lock().unwrap().insert(session_id, SessionInner {
             event_tx,
+            command_tx,
             _handle: handle,
         });
 
         // Spawn event dispatcher to call FFI callback
+        let session_id_for_callback = session_id;
         tokio::spawn(async move {
             while let Some(event) = event_rx.recv().await {
                 let (event_code, payload) = match event {
@@ -103,9 +114,9 @@ impl SessionManager {
                 // Call FFI callback (unsafe: callback must be valid C function)
                 let c_payload = CString::new(payload).unwrap_or_default();
                 unsafe {
-                    let cb: extern "C" fn(u32, *const libc::c_char) =
+                    let cb: extern "C" fn(u32, i32, *const libc::c_char) =
                         std::mem::transmute(callback_ptr);
-                    cb(event_code, c_payload.as_ptr());
+                    cb(event_code, session_id_for_callback as i32, c_payload.as_ptr());
                 }
             }
         });
@@ -116,16 +127,23 @@ impl SessionManager {
 
     /// Send a text message.
     pub fn send_message(&self, session_id: u32, jid: &str, text: &str) -> Result<()> {
-        // TODO: Implement actual message sending via protocol
-        // For now, just log
-        tracing::info!("send_message: session={}, jid={}, text={}", session_id, jid, text);
-        Ok(())
+        let sessions = self.sessions.lock().unwrap();
+        if let Some(session) = sessions.get(&session_id) {
+            session.command_tx.send(SessionCommand::SendMessage {
+                jid: jid.to_string(),
+                text: text.to_string(),
+            })?;
+            Ok(())
+        } else {
+            anyhow::bail!("Session not found")
+        }
     }
 
     /// Stop a session.
     pub fn stop_session(&self, session_id: u32) -> Result<()> {
         let mut sessions = self.sessions.lock().unwrap();
         if let Some(session) = sessions.remove(&session_id) {
+            let _ = session.command_tx.send(SessionCommand::Stop);
             let _ = session.event_tx.send(SessionEvent::Closed);
             info!("Stopped session {}", session_id);
             Ok(())
@@ -139,7 +157,7 @@ impl SessionManager {
         &self,
         session_id: u32,
         device_name: String,
-        callback: extern "C" fn(u32, *const libc::c_char),
+        callback: extern "C" fn(u32, i32, *const libc::c_char),
     ) -> Result<u32> {
         // Verify session exists in store
         if !self.store.has_session(session_id)? {
@@ -147,6 +165,7 @@ impl SessionManager {
         }
 
         let (event_tx, mut event_rx) = mpsc::unbounded_channel::<SessionEvent>();
+        let (command_tx, command_rx) = mpsc::unbounded_channel::<SessionCommand>();
         let store = self.store.clone();
         let identity_keys = self.identity_keys.clone();
         let callback_ptr = callback as usize;
@@ -155,7 +174,7 @@ impl SessionManager {
 
         // Spawn the session task with resume logic
         let handle = tokio::spawn(async move {
-            if let Err(e) = run_session_resume(session_id, device_name, store, identity_keys, event_tx_for_session).await {
+            if let Err(e) = run_session_resume(session_id, device_name, store, identity_keys, event_tx_for_session, command_rx).await {
                 error!("Resume session {} error: {}", session_id, e);
             }
         });
@@ -163,10 +182,12 @@ impl SessionManager {
         // Store session
         self.sessions.lock().unwrap().insert(session_id, SessionInner {
             event_tx,
+            command_tx,
             _handle: handle,
         });
 
         // Spawn event dispatcher
+        let session_id_for_callback = session_id;
         tokio::spawn(async move {
             while let Some(event) = event_rx.recv().await {
                 let (event_code, payload) = match event {
@@ -182,9 +203,9 @@ impl SessionManager {
 
                 let c_payload = CString::new(payload).unwrap_or_default();
                 unsafe {
-                    let cb: extern "C" fn(u32, *const libc::c_char) =
+                    let cb: extern "C" fn(u32, i32, *const libc::c_char) =
                         std::mem::transmute(callback_ptr);
-                    cb(event_code, c_payload.as_ptr());
+                    cb(event_code, session_id_for_callback as i32, c_payload.as_ptr());
                 }
             }
         });
@@ -201,6 +222,7 @@ async fn run_session(
     store: SessionStore,
     identity_keys: Arc<IdentityKeys>,
     event_tx: mpsc::UnboundedSender<SessionEvent>,
+    command_rx: mpsc::UnboundedReceiver<SessionCommand>,
 ) -> Result<()> {
     info!("Running session {}", session_id);
 
@@ -222,11 +244,11 @@ async fn run_session(
         client.pair_qr().await?;
     }
 
-    // Keep running until stopped
-    client.run().await?;
+    // Run client with command handling
+    let run_result = client.run(command_rx).await;
 
     let _ = event_tx.send(SessionEvent::Closed);
-    Ok(())
+    run_result
 }
 
 /// Run a session with explicit resume (for wz_resume_session).
@@ -236,6 +258,7 @@ async fn run_session_resume(
     store: SessionStore,
     identity_keys: Arc<IdentityKeys>,
     event_tx: mpsc::UnboundedSender<SessionEvent>,
+    command_rx: mpsc::UnboundedReceiver<SessionCommand>,
 ) -> Result<()> {
     info!("Running resume session {}", session_id);
 
@@ -256,9 +279,9 @@ async fn run_session_resume(
         anyhow::bail!("No saved session data to resume");
     }
 
-    // Keep running until stopped
-    client.run().await?;
+    // Run client with command handling
+    let run_result = client.run(command_rx).await;
 
     let _ = event_tx.send(SessionEvent::Closed);
-    Ok(())
+    run_result
 }

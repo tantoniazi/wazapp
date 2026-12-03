@@ -169,7 +169,7 @@ void WazAppCore::shutdown()
     }
 }
 
-void WazAppCore::staticEventCallback(uint32_t eventType, const char *payload)
+void WazAppCore::staticEventCallback(uint32_t eventType, int sessionId, const char *payload)
 {
     if (g_instance) {
         QString payloadStr = payload ? QString::fromUtf8(payload) : QString();
@@ -177,11 +177,12 @@ void WazAppCore::staticEventCallback(uint32_t eventType, const char *payload)
         QMetaObject::invokeMethod(g_instance, "handleEvent", 
             Qt::QueuedConnection,
             Q_ARG(uint32_t, eventType),
+            Q_ARG(int, sessionId),
             Q_ARG(QString, payloadStr));
     }
 }
 
-void WazAppCore::handleEvent(uint32_t eventType, const QString &payload)
+void WazAppCore::handleEvent(uint32_t eventType, int sessionId, const QString &payload)
 {
     switch (eventType) {
         case WZ_EVENT_QR_CODE: {
@@ -190,11 +191,8 @@ void WazAppCore::handleEvent(uint32_t eventType, const QString &payload)
             break;
         }
         case WZ_EVENT_CONNECTED: {
-            qDebug() << "Connected";
-            // Broadcast to all sessions
-            for (auto it = m_callbacks.begin(); it != m_callbacks.end(); ++it) {
-                emit connected(it.key());
-            }
+            qDebug() << "Connected for session" << sessionId;
+            emit connected(sessionId);
             break;
         }
         case WZ_EVENT_MESSAGE: {
@@ -205,13 +203,14 @@ void WazAppCore::handleEvent(uint32_t eventType, const QString &payload)
                 QString text = parts[1];
                 qint64 timestamp = parts[2].toLongLong();
                 
-                qDebug() << "Message received:" << jid << text;
+                qDebug() << "Message received for session" << sessionId << ":" << jid << text;
                 
                 // Emit signal for QML
-                emit messageReceived(0, jid, text, timestamp);
+                emit messageReceived(sessionId, jid, text, timestamp);
                 
-                // Also call JS callback if registered
-                for (auto it = m_callbacks.begin(); it != m_callbacks.end(); ++it) {
+                // Also call JS callback if registered for this session
+                auto it = m_callbacks.find(sessionId);
+                if (it != m_callbacks.end()) {
 #if QT_VERSION >= 0x050000
                     QJSValue callback = it.value();
                     if (callback.isCallable()) {
@@ -232,13 +231,13 @@ void WazAppCore::handleEvent(uint32_t eventType, const QString &payload)
             break;
         }
         case WZ_EVENT_ERROR: {
-            qWarning() << "Error:" << payload;
-            emit error(0, payload);
+            qWarning() << "Error for session" << sessionId << ":" << payload;
+            emit error(sessionId, payload);
             break;
         }
         case WZ_EVENT_CLOSED: {
-            qDebug() << "Session closed";
-            emit sessionClosed(0);
+            qDebug() << "Session closed:" << sessionId;
+            emit sessionClosed(sessionId);
             break;
         }
         default:

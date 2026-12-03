@@ -177,7 +177,7 @@ fn wazapp_get_version() -> String {
     }
 }
 
-extern "C" fn event_callback(event_type: u32, payload: *const libc::c_char) {
+extern "C" fn event_callback(event_type: u32, session_id: i32, payload: *const libc::c_char) {
     let payload_str = if payload.is_null() {
         String::new()
     } else {
@@ -186,12 +186,12 @@ extern "C" fn event_callback(event_type: u32, payload: *const libc::c_char) {
     
     let event = match event_type {
         1 => WazAppEvent::QrCode { base64: payload_str },
-        2 => WazAppEvent::Connected { session_id: 0 },
+        2 => WazAppEvent::Connected { session_id },
         3 => {
             let parts: Vec<&str> = payload_str.split('|').collect();
             if parts.len() >= 3 {
                 WazAppEvent::Message {
-                    session_id: 0,
+                    session_id,
                     jid: parts[0].to_string(),
                     text: parts[1].to_string(),
                     timestamp: parts[2].parse().unwrap_or(0),
@@ -200,8 +200,8 @@ extern "C" fn event_callback(event_type: u32, payload: *const libc::c_char) {
                 return;
             }
         },
-        4 => WazAppEvent::Error { session_id: 0, error: payload_str },
-        5 => WazAppEvent::Closed { session_id: 0 },
+        4 => WazAppEvent::Error { session_id, error: payload_str },
+        5 => WazAppEvent::Closed { session_id },
         _ => return,
     };
     

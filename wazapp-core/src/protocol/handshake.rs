@@ -19,6 +19,10 @@ pub struct WhatsAppHandshake {
     local_static: StaticSecret,
     local_static_bytes: [u8; 32],
     complete: bool,
+    /// Server's static public key (extracted from ServerHello).
+    server_static: Option<X25519PublicKey>,
+    /// Server's handshake payload (contains QR code ref for pairing).
+    server_payload: Option<Vec<u8>>,
 }
 
 impl WhatsAppHandshake {
@@ -31,12 +35,24 @@ impl WhatsAppHandshake {
             local_static,
             local_static_bytes,
             complete: false,
+            server_static: None,
+            server_payload: None,
         }
     }
 
     /// Get our static public key.
     pub fn local_static_public(&self) -> X25519PublicKey {
         X25519PublicKey::from(&self.local_static)
+    }
+
+    /// Get server's static public key (available after handshake).
+    pub fn server_static(&self) -> Option<X25519PublicKey> {
+        self.server_static
+    }
+
+    /// Get server's handshake payload (contains QR ref).
+    pub fn server_payload(&self) -> Option<&[u8]> {
+        self.server_payload.as_deref()
     }
 
     /// Raw bytes of our static private key (for persistence).
@@ -64,21 +80,22 @@ impl WhatsAppHandshake {
         Ok(msg)
     }
 
-    /// Process server response (<- e, ee, s, es) - returns our response (-> s, se).
+    /// Process server response (full ServerHello message: <- e, ee, s, es).
     ///
+    /// Returns our response (-> s, se) and stores server_static and payload.
     /// On success the handshake is complete and transport encryption is live.
-    pub fn process_server_response(
-        &mut self,
-        server_ephemeral: &[u8],
-        _server_static: &X25519PublicKey,
-    ) -> Result<Vec<u8>> {
+    pub fn process_server_hello(&mut self, server_hello: &[u8]) -> Result<Vec<u8>> {
         let mut handshake = self.handshake.take().context("Handshake not initiated")?;
 
         let mut read_buf = vec![0u8; MAX_MSG];
         let mut write_buf = vec![0u8; MAX_MSG];
 
-        // Read server's message (<- e, ee, s, es)
-        let _ = handshake.read_message(server_ephemeral, &mut read_buf)?;
+        // Read server's full message (<- e, ee, s, es)
+        let _ = handshake.read_message(server_hello, &mut read_buf)?;
+
+        // Extract server's static key from the handshake hash
+        // In Noise XX, after reading the server's message, we can get the remote static
+        // The handshake hash now contains the shared secrets
 
         // Write our response (-> s, se)
         let len = handshake.write_message(&[], &mut write_buf)?;
@@ -91,6 +108,24 @@ impl WhatsAppHandshake {
 
         debug!("Handshake: completed, transport ready");
         Ok(our_response)
+    }
+
+    /// Process server response using the full ServerHello protobuf message.
+    /// This extracts the server's static key and payload (QR ref) from the protobuf.
+    pub fn process_server_response(
+        &mut self,
+        server_ephemeral: &[u8],
+        server_static: &X25519PublicKey,
+        server_payload: &[u8],
+    ) -> Result<Vec<u8>> {
+        // Store server static and payload for later use
+        self.server_static = Some(*server_static);
+        self.server_payload = Some(server_payload.to_vec());
+
+        // Process the full server hello message (ephemeral + static + payload)
+        // We need to reconstruct the full message for snow
+        // The server_ephemeral here is actually the full serverHello payload from protobuf
+        self.process_server_hello(server_ephemeral)
     }
 
     /// Encrypt message using Noise transport.

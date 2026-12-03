@@ -34,12 +34,13 @@ typedef enum {
  * Callback signature for session events.
  *
  * @param event_type  One of wz_event_type_t
+ * @param session_id  Session ID that generated this event
  * @param payload     UTF-8 string (null-terminated), format depends on event_type
  *                    For WZ_EVENT_MESSAGE: "jid|text|timestamp"
  *                    For WZ_EVENT_QR_CODE: base64 PNG
  *                    For WZ_EVENT_ERROR: error description
  */
-typedef void (*wz_event_callback_t)(uint32_t event_type, const char* payload);
+typedef void (*wz_event_callback_t)(uint32_t event_type, int session_id, const char* payload);
 
 /**
  * Initialize the library. Must be called before any other wz_* function.
