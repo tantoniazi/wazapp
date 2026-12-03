@@ -3,3 +3,13 @@ target
 src/accounts/waxmppplugin.pro.user
 src/client/Yowsup
 src/waxmppplugin-build-harmattan-Harmattan_Target_-_QEmu_PR1_2__Qt_SDK__Release/
+
+# Modern build artifacts
+node_modules/
+app/node_modules/
+dist/
+app/dist/
+target/
+wazapp-core/target/
+*.stash
+Cargo.lock.bak

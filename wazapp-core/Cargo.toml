@@ -1,0 +1,115 @@
+[package]
+name = "wazapp-core"
+version = "0.2.0"
+edition = "2024"
+description = "Shared Rust core for WazApp: WhatsApp Web linked device protocol (Noise XX, QR pairing, E2E messaging)"
+license = "GPL-2.0-or-later"
+repository = "https://github.com/tantoniazi/wazapp"
+
+[lib]
+name = "wazapp_core"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full", "tracing"] }
+
+# WhatsApp Web protocol: Noise XX handshake + Curve25519 + HKDF
+snow = "0.9"                    # Noise protocol framework
+x25519-dalek = { version = "2", features = ["static_secrets"] }              # Curve25519 for Noise
+ed25519-dalek = "2"             # Ed25519 for identity keys
+hkdf = "0.12"                   # Key derivation
+sha2 = "0.10"                   # SHA-256/512
+aes-gcm = "0.10"                # AEAD encryption
+subtle = "2"                    # Constant-time ops
+
+# Protobuf (WhatsApp Web uses protobuf for messages)
+prost = "0.12"
+prost-types = "0.12"
+bytes = "1"
+
+# WebSocket client (WhatsApp Web uses WS)
+tokio-tungstenite = { version = "0.21", features = ["__rustls-tls"] }
+tungstenite = "0.21"
+http = "1"
+url = "2"
+futures-util = "0.3"
+
+# QR code generation for pairing
+qrcode = "0.14"
+image = "0.24"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_bytes = "0.11"
+base64 = "0.21"
+
+# Crypto utilities
+rand = "0.8"
+zeroize = "1"
+
+# FFI support
+libc = "0.2"
+bitflags = "2"
+
+# Logging/tracing
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+
+# Error handling
+anyhow = "1"
+thiserror = "1"
+
+# Time
+chrono = { version = "0.4", features = ["serde"] }
+
+# Persistence (session storage)
+rusqlite = { version = "0.31", features = ["bundled", "modern_sqlite"] }
+dirs = "5"
+
+[build-dependencies]
+prost-build = "0.12"
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+default = ["rustls-tls"]
+rustls-tls = ["tokio-tungstenite/__rustls-tls"]
+native-tls = ["tokio-tungstenite/native-tls"]
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[profile.fremantle]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = false
+
+[profile.release-lto]
+inherits = "release"
+lto = "fat"
+
+[target.arm-unknown-linux-musleabi]
+linker = "arm-linux-musleabi-gcc"
+rustflags = [
+  "-C", "link-arg=-s",
+  "-C", "link-arg=-Wl,--gc-sections",
+  "-C", "target-feature=-neon",
+]
+
+[target.armv7-unknown-linux-musleabihf]
+linker = "arm-linux-musleabihf-gcc"
+rustflags = [
+  "-C", "link-arg=-s",
+  "-C", "link-arg=-Wl,--gc-sections",
+]

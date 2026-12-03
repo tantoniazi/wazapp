@@ -30,16 +30,19 @@ Reviver o WazApp (cliente não-oficial de WhatsApp para Nokia N9/Harmattan) como
 - [x] CI multi-target: Linux/Windows/macOS × x86_64/ARM64 (run 39842852053: 6/6 verde)
 - [ ] Scaffold Rust + Tauri 2 compilando
 
-### Fase 1 — Desktop minimal viável (WazApp Desktop)
-- [ ] Janela WebView carregando `web.whatsapp.com` (QR login) — GH #1
-- [ ] Ícone/UA e tratamentos de janela (minimizar p/ bandeja, salvar sessão por perfil) — GH #2
-- [ ] Notificações nativas do desktop + badge — GH #3
+### Fase 1 — Desktop mínimo viável (WazApp Desktop) ✅
+- [x] Janela WebView carregando `web.whatsapp.com` (QR login) — GH #1
+- [x] Ícone/UA e tratamentos de janela (minimizar p/ bandeja, salvar sessão por perfil) — GH #2
+- [x] Notificações nativas do desktop + badge — GH #3
 - [ ] Empacotamento: Flatpak/AppImage/DEB (Linux), EXE + MSI (Windows), DMG (macOS) — #004
 - [ ] Tema claro/escuro, contas múltiplas com sessões isoladas — #005
 
-### Fase 2 — Núcleo Rust compartilhado
-- [ ] Crate `wazapp-core`: sessão WhatsApp "linked device" (QR → E2E → recv/send texto) — GH #4
-- [ ] Testes de protocolo e fixtures; sem UI — (detalhe no GH #4)
+### Fase 2 — Núcleo Rust compartilhado (em andamento)
+- [x] Codec binário de nós do WA (parser de binário) com testes round-trip
+- [x] Testes de unidade dos envelopes protobuf (16+ testes verdes)
+- [x] Handshake Noise XX integrado + persistência de chaves no SQLite
+- [x] FFI: `wz_has_session` / `wz_resume_session`
+- [ ] Crate `wazapp-core`: sessão WhatsApp "linked device" ponta a ponta (QR → E2E → recv/send texto) — GH #4 (interop real com o servidor pendente)
 - [ ] FFI (C ABI) para consumo pelo Qt4/QML do Harmattan — GH #5
 
 ### Fase 3 — Harmattan (Nokia N9) nativo

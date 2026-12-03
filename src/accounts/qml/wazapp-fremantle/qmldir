@@ -1,0 +1,9 @@
+module WazAppFremantle
+plugin wazappcoreplugin
+classname WazAppCorePlugin
+typeinfo wazappcoreplugin.qmltypes
+
+# Pages
+Main 1.0 Main.qml
+
+# Components (inline in main.qml)

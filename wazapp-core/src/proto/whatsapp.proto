@@ -1,0 +1,209 @@
+syntax = "proto3";
+
+package whatsapp;
+
+// WhatsApp Web protobuf definitions (reverse-engineered from Unison/Baileys)
+// Minimal subset for text messaging and QR pairing.
+
+message WebMessage {
+  MessageKey key = 1;
+  Message message = 2;
+  int64 message_timestamp = 3;
+  int32 status = 4;
+  string participant = 5;
+  bool starred = 6;
+  map<string, string> labels = 7;
+}
+
+message MessageKey {
+  string remote_jid = 1;
+  bool from_me = 2;
+  string id = 3;
+  int32 epoch = 4;
+}
+
+message Message {
+  // Text message
+  string conversation = 1;
+  // Extended text (reply, mentions)
+  ExtendedTextMessage extended_text_message = 2;
+  // Media messages (images, video, audio, document, sticker)
+  ImageMessage image_message = 3;
+  VideoMessage video_message = 4;
+  AudioMessage audio_message = 5;
+  DocumentMessage document_message = 6;
+  StickerMessage sticker_message = 7;
+}
+
+message ExtendedTextMessage {
+  string text = 1;
+  // Context info for replies/mentions
+  ContextInfo context_info = 2;
+}
+
+message ContextInfo {
+  string stanza_id = 1;
+  string participant = 2;
+  string quoted_message = 3;
+  int32 type = 4;
+  // Mentions
+  repeated string mentioned_jid = 5;
+}
+
+message ImageMessage {
+  string url = 1;
+  string mimetype = 2;
+  string caption = 3;
+  string file_sha256 = 4;
+  string file_enc_sha256 = 5;
+  string media_key = 6;
+  string file_length = 7;
+  int32 height = 8;
+  int32 width = 9;
+  string jpeg_thumbnail = 10;
+}
+
+message VideoMessage {
+  string url = 1;
+  string mimetype = 2;
+  string caption = 3;
+  string file_sha256 = 4;
+  string file_enc_sha256 = 5;
+  string media_key = 6;
+  string file_length = 7;
+  int32 seconds = 8;
+  string jpeg_thumbnail = 9;
+  bool gif_playback = 10;
+}
+
+message AudioMessage {
+  string url = 1;
+  string mimetype = 2;
+  string file_sha256 = 3;
+  string file_enc_sha256 = 4;
+  string media_key = 5;
+  string file_length = 6;
+  int32 seconds = 7;
+  bool ptt = 8;  // Push-to-talk (voice note)
+}
+
+message DocumentMessage {
+  string url = 1;
+  string mimetype = 2;
+  string title = 3;
+  string file_sha256 = 4;
+  string file_enc_sha256 = 5;
+  string media_key = 6;
+  string file_length = 7;
+  string file_name = 8;
+  string jpeg_thumbnail = 9;
+}
+
+message StickerMessage {
+  string url = 1;
+  string mimetype = 2;
+  string file_sha256 = 3;
+  string file_enc_sha256 = 4;
+  string media_key = 5;
+  string file_length = 6;
+  int32 height = 7;
+  int32 width = 8;
+  string file_name = 9;
+  bool is_animated = 10;
+  bool is_avatar = 11;
+}
+
+// Admin messages for connection management
+message AdminMessage {
+  AdminMessageType type = 1;
+  AdminInit version = 2;
+  AdminKeepAlive keep_alive = 3;
+  AdminAuth auth = 4;
+  AdminPairing pairing = 5;
+}
+
+// Noise XX handshake messages (WhatsApp Web wire layout).
+message HandshakeMessage {
+  message ClientHello {
+    bytes ephemeral = 1;
+  }
+  message ServerHello {
+    bytes ephemeral = 1;
+    bytes static = 2;
+    bytes payload = 3;
+  }
+  message ClientFinish {
+    bytes static = 1;
+    bytes payload = 2;
+  }
+  ClientHello client_hello = 2;
+  ServerHello server_hello = 3;
+  ClientFinish client_finish = 4;
+}
+
+enum AdminMessageType {
+  Unknown = 0;
+  Init = 1;
+  KeepAlive = 2;
+  Auth = 3;
+  Pairing = 4;
+  Logout = 5;
+}
+
+message AdminInit {
+  string device_name = 1;
+  string browser_name = 2;
+  string browser_version = 3;
+  string platform = 4;
+  string os_version = 5;
+  string manufacturer = 6;
+  string model = 7;
+  bool is_primary = 8;
+}
+
+message AdminKeepAlive {
+  int64 timestamp = 1;
+}
+
+message AdminAuth {
+  bytes client_static_keypair = 1;
+  bytes client_ephemeral_keypair = 2;
+  bytes server_static_keypair = 3;
+  bytes signed_identity = 4;
+}
+
+message AdminPairing {
+  string ref = 1;
+  string code = 2;
+  int64 expiry = 3;
+  bytes signed_prekey = 4;
+}
+
+// Receipt messages
+message Receipt {
+  string id = 1;
+  string remote_jid = 2;
+  int32 type = 3;  // delivered, read, read_self
+  int64 timestamp = 4;
+  string participant = 5;
+}
+
+// Presence
+message Presence {
+  string jid = 1;
+  string type = 2;  // available, unavailable, compose, recording
+  int64 last_seen = 3;
+  string push_name = 4;
+}
+
+// Chat list
+message Chat {
+  string jid = 1;
+  string name = 2;
+  int64 last_message_timestamp = 3;
+  int32 unread_count = 4;
+  bool pinned = 5;
+  bool archived = 6;
+  bool muted = 7;
+  int64 mute_expiry = 8;
+}

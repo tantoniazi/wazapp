@@ -1,11 +1,10 @@
 // WazApp - Tauri 2 + wazapp-core integration
-// Desktop WhatsApp Web linked device client
+// Desktop WhatsApp Linked Device client with native Metro W10M UI
 
 use std::collections::HashMap;
 use std::env;
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use tauri::{
     AppHandle, Emitter, Listener, Manager, State, WebviewUrl, WebviewWindowBuilder,
@@ -15,188 +14,9 @@ use tauri::{
 };
 use tauri_plugin_notification::{Notification, NotificationExt};
 use serde::{Deserialize, Serialize};
-use wazapp_core::{wz_init, wz_start, wz_send, wz_stop, wz_shutdown, wz_version};
+use wazapp_core::{wz_init, wz_start, wz_resume_session, wz_send, wz_stop, wz_shutdown, wz_version, wz_has_session};
 
 static SESSION_CALLBACKS: OnceLock<tokio::sync::Mutex<HashMap<i32, tauri::AppHandle>>> = OnceLock::new();
-
-// Profile management for isolated WebView data directories
-fn get_profile_dir(profile: Option<&str>) -> PathBuf {
-    let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
-    let profile_name = profile.unwrap_or("default");
-    base.join("wazapp").join("profiles").join(profile_name)
-}
-
-// JavaScript to inject for QR code detection
-const QR_DETECTION_SCRIPT: &str = r#"
-(function() {
-    'use strict';
-    
-    // Function to find and extract QR code from WhatsApp Web
-    function findQRCode() {
-        // WhatsApp Web QR code is typically in a canvas or img element
-        // Try multiple selectors as WhatsApp Web may change
-        const selectors = [
-            'canvas[aria-label="Scan me!"]',
-            'canvas[data-ref]',
-            'div[data-testid="qr-canvas"] canvas',
-            'div._19vo_ canvas',
-            'canvas',
-            'img[alt*="QR"]',
-            'img[src*="data:image"]'
-        ];
-        
-        for (const selector of selectors) {
-            const elements = document.querySelectorAll(selector);
-            for (const el of elements) {
-                if (el.tagName === 'CANVAS') {
-                    try {
-                        const dataUrl = el.toDataURL('image/png');
-                        if (dataUrl && dataUrl.length > 100) {
-                            // Extract base64 part
-                            const base64 = dataUrl.split(',')[1];
-                            if (base64 && base64.length > 100) {
-                                return base64;
-                            }
-                        }
-                    } catch (e) {
-                        // Cross-origin or other error, continue
-                    }
-                } else if (el.tagName === 'IMG') {
-                    const src = el.src;
-                    if (src && src.startsWith('data:image')) {
-                        const base64 = src.split(',')[1];
-                        if (base64 && base64.length > 100) {
-                            return base64;
-                        }
-                    }
-                }
-            }
-        }
-        return null;
-    }
-    
-    // Function to check if we're on the QR screen
-    function isQRScreen() {
-        const indicators = [
-            'div[data-testid="qr-code"]',
-            'div._19vo_',
-            'canvas[aria-label="Scan me!"]',
-            'div[aria-label*="QR"]',
-            'div:contains("Scan me")',
-            'div:contains("Escaneie")',
-            'div:contains("Escanee")'
-        ];
-        
-        for (const indicator of indicators) {
-            if (document.querySelector(indicator)) {
-                return true;
-            }
-        }
-        return false;
-    }
-    
-    // Function to check if connected (chat list visible)
-    function isConnected() {
-        const indicators = [
-            'div[data-testid="chat-list"]',
-            'div[data-testid="conversation-list"]',
-            'div._1Oe6M',
-            'div[aria-label*="Chat list"]',
-            'div[aria-label*="Lista de conversas"]'
-        ];
-        
-        for (const indicator of indicators) {
-            if (document.querySelector(indicator)) {
-                return true;
-            }
-        }
-        return false;
-    }
-    
-    // Function to get unread count from badge
-    function getUnreadCount() {
-        const badgeSelectors = [
-            'span[data-testid="unread-count"]',
-            'span._2H6nH',
-            'span[aria-label*="unread"]',
-            'span[aria-label*="não lida"]',
-            'span[aria-label*="no leída"]'
-        ];
-        
-        for (const selector of badgeSelectors) {
-            const badges = document.querySelectorAll(selector);
-            let total = 0;
-            for (const badge of badges) {
-                const text = badge.textContent || badge.getAttribute('aria-label') || '';
-                const match = text.match(/\d+/);
-                if (match) {
-                    total += parseInt(match[0], 10);
-                }
-            }
-            if (total > 0) return total;
-        }
-        return 0;
-    }
-    
-    // Emit event to Tauri
-    function emitEvent(type, data) {
-        if (window.__TAURI_IPC__) {
-            window.__TAURI_IPC__.postMessage({
-                type: 'wazapp-webview-event',
-                payload: { type, data }
-            });
-        }
-    }
-    
-    // Main detection loop
-    let lastQR = null;
-    let lastConnected = false;
-    let lastUnread = 0;
-    
-    function checkState() {
-        // Check for QR code
-        if (isQRScreen()) {
-            const qr = findQRCode();
-            if (qr && qr !== lastQR) {
-                lastQR = qr;
-                emitEvent('qrCode', qr);
-            }
-        } else {
-            lastQR = null;
-        }
-        
-        // Check connection status
-        const connected = isConnected();
-        if (connected !== lastConnected) {
-            lastConnected = connected;
-            emitEvent(connected ? 'connected' : 'disconnected', {});
-        }
-        
-        // Check unread count (badge)
-        const unread = getUnreadCount();
-        if (unread !== lastUnread) {
-            lastUnread = unread;
-            emitEvent('badgeUpdate', { count: unread });
-        }
-    }
-    
-    // Start checking immediately and then periodically
-    checkState();
-    setInterval(checkState, 2000);
-    
-    // Also listen for mutations to catch dynamic content
-    const observer = new MutationObserver(() => {
-        checkState();
-    });
-    
-    observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['src', 'data-ref', 'aria-label']
-    });
-})();
-"#;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
@@ -236,9 +56,42 @@ async fn wazapp_init(_state: State<'_, WazAppState>) -> Result<i32, String> {
 
 #[tauri::command]
 async fn wazapp_has_session(_state: State<'_, WazAppState>) -> Result<bool, String> {
-    // Check if there's a saved session in wazapp-core store
-    // For now, return false to always show QR
-    Ok(false)
+    // Check if there's a saved session in wazapp-core store (native SQLite)
+    let result = unsafe { wazapp_core::wz_has_session(0) };
+    Ok(result > 0)
+}
+
+#[tauri::command]
+async fn wazapp_resume_session(
+    app: AppHandle,
+    _state: State<'_, WazAppState>,
+    device_name: String,
+) -> Result<i32, String> {
+    let app_handle = app.clone();
+    
+    let mut callbacks = SESSION_CALLBACKS.get().unwrap().lock().await;
+    
+    // Register this app handle for callbacks
+    callbacks.insert(-1, app_handle.clone());
+    
+    let session_id = unsafe {
+        wazapp_core::wz_resume_session(
+            event_callback,
+            std::ffi::CString::new(device_name).unwrap().as_ptr(),
+            1, // session ID 1 (first/default session)
+        )
+    };
+    
+    if session_id >= 0 {
+        // Update the callback map with the real session ID
+        let mut callbacks = SESSION_CALLBACKS.get().unwrap().lock().await;
+        if let Some(app_handle) = callbacks.remove(&-1) {
+            callbacks.insert(session_id, app_handle);
+        }
+        Ok(session_id)
+    } else {
+        Err(format!("Failed to resume session: {}", session_id))
+    }
 }
 
 #[tauri::command]
@@ -324,7 +177,7 @@ fn wazapp_get_version() -> String {
     }
 }
 
-extern "C" fn event_callback(event_type: u32, payload: *const libc::c_char) {
+extern "C" fn event_callback(event_type: u32, session_id: i32, payload: *const libc::c_char) {
     let payload_str = if payload.is_null() {
         String::new()
     } else {
@@ -333,12 +186,12 @@ extern "C" fn event_callback(event_type: u32, payload: *const libc::c_char) {
     
     let event = match event_type {
         1 => WazAppEvent::QrCode { base64: payload_str },
-        2 => WazAppEvent::Connected { session_id: 0 },
+        2 => WazAppEvent::Connected { session_id },
         3 => {
             let parts: Vec<&str> = payload_str.split('|').collect();
             if parts.len() >= 3 {
                 WazAppEvent::Message {
-                    session_id: 0,
+                    session_id,
                     jid: parts[0].to_string(),
                     text: parts[1].to_string(),
                     timestamp: parts[2].parse().unwrap_or(0),
@@ -347,8 +200,8 @@ extern "C" fn event_callback(event_type: u32, payload: *const libc::c_char) {
                 return;
             }
         },
-        4 => WazAppEvent::Error { session_id: 0, error: payload_str },
-        5 => WazAppEvent::Closed { session_id: 0 },
+        4 => WazAppEvent::Error { session_id, error: payload_str },
+        5 => WazAppEvent::Closed { session_id },
         _ => return,
     };
     
@@ -376,10 +229,6 @@ fn main() {
     }
     
     let profile_name = profile.clone().unwrap_or_else(|| "default".to_string());
-    let profile_dir = get_profile_dir(profile.as_deref());
-    
-    // Ensure profile directory exists
-    std::fs::create_dir_all(&profile_dir).ok();
     
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
@@ -392,6 +241,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             wazapp_init,
             wazapp_has_session,
+            wazapp_resume_session,
             wazapp_start_session,
             wazapp_send_message,
             wazapp_stop_session,
@@ -400,7 +250,6 @@ fn main() {
         ])
         .setup(move |app| {
             let app_handle = app.handle().clone();
-            let profile_dir_clone = profile_dir.clone();
             
             // Initialize wazapp-core on startup
             tauri::async_runtime::spawn(async move {
@@ -408,33 +257,18 @@ fn main() {
                 let _ = app_handle.emit("wazapp-ready", ());
             });
             
-            // Create main window loading WhatsApp Web
+            // Create main window with the native Metro W10M Vue UI (not WebView with WhatsApp Web)
             let window = WebviewWindowBuilder::new(
                 app,
                 "main",
-                WebviewUrl::External("https://web.whatsapp.com/".parse().unwrap()),
+                WebviewUrl::App("index.html".into()),
             )
             .title("WazApp")
             .inner_size(1100.0, 780.0)
-            .min_inner_size(800.0, 600.0)
+            .min_inner_size(400.0, 600.0)
             .center()
             .visible(true)
-            .data_directory(profile_dir_clone)
             .build()?;
-            
-            // Inject QR detection script after page loads (with delay for initial load)
-            let window_clone = window.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(2000)).await;
-                let _ = window_clone.eval(QR_DETECTION_SCRIPT);
-                
-                // Re-inject periodically in case of navigation
-                let mut interval = tokio::time::interval(Duration::from_secs(10));
-                loop {
-                    interval.tick().await;
-                    let _ = window_clone.eval(QR_DETECTION_SCRIPT);
-                }
-            });
             
             // Setup system tray
             let show = MenuItem::with_id(app, "show", "Abrir WazApp", true, None::<&str>)?;
@@ -478,7 +312,6 @@ fn main() {
                                 .show();
                             
                             // Update tray badge (tooltip with unread count)
-                            // Note: Full badge support requires platform-specific code
                             let _ = tray_clone.set_tooltip(Some(&format!("WazApp - Nova mensagem de {}", jid)));
                         }
                         WazAppEvent::Connected { .. } => {
@@ -499,7 +332,7 @@ fn main() {
                 }
             });
             
-            // Handle window close -> hide to tray (Issue #2 behavior)
+            // Handle window close -> hide to tray
             let window_clone4 = window.clone();
             window.on_window_event(move |event| {
                 if let WindowEvent::CloseRequested { api, .. } = event {

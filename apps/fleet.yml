@@ -1,0 +1,12 @@
+apps:
+  - slug: wazapp
+    name: WazApp
+    repo: "."
+    mobile: "app"
+    brand:
+      mark: "WA"
+      primary: "#0066FF"
+      primary_dark: "#0044AA"
+      accent: "#00A8FF"
+      tagline: "Privado. Fluido. Seu."
+      locked: false
